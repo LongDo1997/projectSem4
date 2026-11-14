@@ -5,6 +5,7 @@ import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -45,6 +46,11 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
 		http.cors().and().csrf().disable()
 			.authorizeRequests()
 			.antMatchers(Constants.REQUEST_MAPPING_PREFIX_API + Constants.VERSION_API_V1 + "/auth/**","/**/anonymous/**").permitAll()
+			.antMatchers(HttpMethod.GET,
+				Constants.REQUEST_MAPPING_PREFIX_API + Constants.VERSION_API_V1 + "/bouquet",
+				Constants.REQUEST_MAPPING_PREFIX_API + Constants.VERSION_API_V1 + "/bouquet/detail/*",
+				Constants.REQUEST_MAPPING_PREFIX_API + Constants.VERSION_API_V1 + "/occasion/all",
+				"/upload/image/**").permitAll()
 			.anyRequest()
 			.authenticated()
 			.and()
@@ -77,7 +83,7 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
 
 //		http
 //			.authorizeRequests()
-//			.anyRequest()			
+//			.anyRequest()
 //			.authenticated();
 //		http.formLogin().loginPage("/login")
 //			.and()

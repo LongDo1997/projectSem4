@@ -3,6 +3,7 @@ package com.aptech.boutquetShop.service.impl;
 import com.aptech.boutquetShop.dto.BouquetDTO;
 import com.aptech.boutquetShop.repositories.BouquetRepository;
 import com.aptech.boutquetShop.utils.BaseResponse;
+import com.aptech.boutquetShop.utils.ImageUrls;
 import com.aptech.boutquetShop.utils.GenerateResponse;
 import com.aptech.boutquetShop.utils.ListResponse;
 import org.modelmapper.ModelMapper;
@@ -39,8 +40,8 @@ public class BouquetService {
 			Page<BouquetDTO.BouquetSearchResultDTO> listBouqet = bouquetRepository.getBouquetListPaing(req, pageable1);
 			Page<BouquetDTO.BouquetSearchResponseDTO> listResponse = listBouqet.map(this::convertToObjectDto);
 			listResponse.forEach(bouquet -> {
-				String imgUrl = bouquet.getImageUrl();
-				bouquet.setImageUrl(imgRoothPath+imgUrl);
+				bouquet.setImageUrls(ImageUrls.resolve(bouquet.getImageUrl(), imgRoothPath));
+                bouquet.setImageUrl(String.join(",", bouquet.getImageUrls()));
 			});
 			return GenerateResponse.generateSuccessListResponse(listResponse.getContent(), listResponse.getTotalElements(), listResponse.getTotalPages(), pageSize, pageNum +1);
 		} catch (Exception e) {
@@ -61,21 +62,9 @@ public class BouquetService {
 			return GenerateResponse.generateErrBaseResponse("Product is not exist");
 		}
 		BouquetDTO.BouquetSearchResponseDTO response = convertToObjectDto(bouqetDetail);
-		response.setImageUrl(resolveImageUrl(response.getImageUrl()));
+		response.setImageUrls(ImageUrls.resolve(response.getImageUrl(), imgRoothPath));
+        response.setImageUrl(String.join(",", response.getImageUrls()));
 		return GenerateResponse.generateSuccsesBaseResponse(response);
-	}
-
-	private String resolveImageUrl(String imageUrl) {
-		if (imageUrl == null || imageUrl.trim().isEmpty()
-				|| imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
-			return imageUrl;
-		}
-
-		List<String> imgList = Arrays.asList(imageUrl.split(","));
-		if(!CollectionUtils.isEmpty(imgList)){
-			imgList = imgList.stream().map(img -> imgRoothPath + (img.startsWith("/") ? "" : "/") + img).collect(Collectors.toList());
-		}
-		return String.join(",",imgList);
 	}
 
 

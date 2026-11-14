@@ -6,6 +6,7 @@ import com.aptech.boutquetShop.dto.UserAccountDTO;
 import com.aptech.boutquetShop.entities.*;
 import com.aptech.boutquetShop.repositories.*;
 import com.aptech.boutquetShop.utils.BaseResponse;
+import com.aptech.boutquetShop.utils.ImageUrls;
 import com.aptech.boutquetShop.utils.GenerateResponse;
 import com.aptech.boutquetShop.utils.ListResponse;
 import org.modelmapper.ModelMapper;
@@ -142,7 +143,8 @@ public class OrderService {
 				orderItemsResponse = orderItems.stream().map(this::convertToOrderItemResponse).collect(Collectors.toList());
 			}
 			orderItemsResponse.forEach(item -> {
-				item.setImageUrl(resolveImageUrl(item.getImageUrl()));
+				item.setImageUrls(ImageUrls.resolve(item.getImageUrl(), imgRoothPath));
+                item.setImageUrl(String.join(",", item.getImageUrls()));
 			});
 
 
@@ -202,19 +204,6 @@ public class OrderService {
             return GenerateResponse.generateErrBaseResponse(errMessage);
         }
 
-	}
-
-	private String resolveImageUrl(String imageUrl) {
-		if (imageUrl == null || imageUrl.trim().isEmpty()
-				|| imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
-			return imageUrl;
-		}
-
-		List<String> imgList = Arrays.asList(imageUrl.split(","));
-		if(!CollectionUtils.isEmpty(imgList)){
-			imgList = imgList.stream().map(img -> imgRoothPath + (img.startsWith("/") ? "" : "/") + img).collect(Collectors.toList());
-		}
-		return String.join(",",imgList);
 	}
 
 	private OrderDTO.OrderListDTO convertToOrderListDto(Object o) {

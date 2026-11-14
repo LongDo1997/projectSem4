@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'session_store.dart';
+import 'session_store_stub.dart'
+    if (dart.library.js_interop) 'session_store_web.dart'
+    as storage;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -10,9 +14,17 @@ class AuthException implements Exception {
 }
 
 class AuthService {
-  AuthService({http.Client? client, String? baseUrl})
-    : _client = client ?? http.Client(),
-      baseUrl = baseUrl ?? const String.fromEnvironment('API_BASE_URL');
+  AuthService({
+    http.Client? client,
+    String? baseUrl,
+    SessionStore? sessionStore,
+  }) : _client = client ?? http.Client(),
+       baseUrl = baseUrl ?? const String.fromEnvironment('API_BASE_URL'),
+       _sessionStore = sessionStore ?? storage.createSessionStore() {
+    _restoreSession();
+  }
+  final SessionStore _sessionStore;
+  String get _sessionKey => 'rosebud-session:' + apiBaseUrl;
   final http.Client _client;
   final String baseUrl;
   String? accessToken;
@@ -80,6 +92,14 @@ class AuthService {
       }
       accessToken = token;
       this.email = normalized;
+      try {
+        _sessionStore.write(
+          _sessionKey,
+          jsonEncode({'accessToken': token, 'email': normalized}),
+        );
+      } catch (_) {
+        /* Login still works when browser storage is unavailable. */
+      }
     } on FormatException {
       throw const AuthException('Phản hồi đăng nhập không hợp lệ.');
     }
@@ -89,9 +109,38 @@ class AuthService {
     await _post('register/customer', fields);
   }
 
+  void _restoreSession() {
+    try {
+      final saved = _sessionStore.read(_sessionKey);
+      if (saved == null) return;
+      final data = jsonDecode(saved) as Map;
+      final token = data['accessToken'] as String;
+      final parts = token.split('.');
+      if (parts.length != 3) throw const FormatException();
+      final claims =
+          jsonDecode(
+                utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+              )
+              as Map;
+      final expiry = claims['exp'];
+      if (expiry is! num ||
+          expiry * 1000 <= DateTime.now().millisecondsSinceEpoch) {
+        logout();
+        return;
+      }
+      accessToken = token;
+      email = data['email'] as String?;
+    } catch (_) {
+      logout();
+    }
+  }
+
   void logout() {
     accessToken = null;
     email = null;
+    try {
+      _sessionStore.remove(_sessionKey);
+    } catch (_) {}
   }
 
   void dispose() => _client.close();

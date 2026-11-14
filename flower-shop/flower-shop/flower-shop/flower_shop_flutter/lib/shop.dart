@@ -5,6 +5,8 @@ import 'storefront_widgets.dart';
 export 'storefront_widgets.dart' show ProductImage;
 import 'auth.dart';
 import 'shop_api.dart';
+import 'orders_page.dart';
+import 'gift_message_field.dart';
 
 class Shop extends StatefulWidget {
   const Shop({super.key, this.auth, this.api});
@@ -37,11 +39,9 @@ class _ShopState extends State<Shop> {
         setState(() => slide = (slide + 1) % 3);
       }
     });
-    if (auth.isLoggedIn) {
-      loadProducts();
-      loadCart();
-      loadOccasions();
-    }
+    loadProducts();
+    loadOccasions();
+    if (auth.isLoggedIn) loadCart();
   }
 
   @override
@@ -62,12 +62,40 @@ class _ShopState extends State<Shop> {
   void expire() {
     if (!auth.isLoggedIn) {
       cart = [];
-      catalog = null;
-      occasions = [];
     }
   }
 
+  void logout() {
+    if (checkoutLoading || updating) return;
+    auth.logout();
+    _generation++;
+    _cartGeneration++;
+    detailGeneration++;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      cart = [];
+      receipt = null;
+      checkoutError = null;
+      cartError = null;
+      cartLoading = false;
+      loading = false;
+      consent = false;
+      selectedProduct = null;
+      detailError = null;
+      detailLoading = false;
+      for (final controller in delivery.values) {
+        controller.clear();
+      }
+      tab = 0;
+      menu = false;
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+    toast('Đã đăng xuất.');
+    loadProducts();
+  }
+
   Future<void> account() async {
+    if (checkoutLoading) return;
     final previous = auth.accessToken;
     await Navigator.of(
       context,
@@ -77,8 +105,12 @@ class _ShopState extends State<Shop> {
     _cartGeneration++;
     setState(() {
       cart = [];
-      catalog = null;
-      occasions = [];
+      receipt = null;
+      checkoutError = null;
+      consent = false;
+      for (final controller in delivery.values) {
+        controller.clear();
+      }
       error = null;
       cartError = null;
       loading = false;
@@ -90,11 +122,9 @@ class _ShopState extends State<Shop> {
       category = 'All flowers';
       sorting = 'Default sorting';
     });
-    if (auth.isLoggedIn) {
-      loadProducts();
-      loadCart();
-      loadOccasions();
-    }
+    loadProducts();
+    loadOccasions();
+    if (auth.isLoggedIn) loadCart();
   }
 
   Future<void> loadOccasions() async {
@@ -110,7 +140,6 @@ class _ShopState extends State<Shop> {
   }
 
   Future<void> loadProducts() async {
-    if (!auth.isLoggedIn) return;
     final generation = ++_generation;
     setState(() {
       loading = true;
@@ -135,7 +164,7 @@ class _ShopState extends State<Shop> {
   }
 
   Future<void> loadCart() async {
-    if (!auth.isLoggedIn || cartLoading || updating) return;
+    if (!auth.isLoggedIn || cartLoading || updating || checkoutLoading) return;
     final generation = ++_cartGeneration;
     setState(() {
       cartLoading = true;
@@ -165,7 +194,7 @@ class _ShopState extends State<Shop> {
     int quantity, {
     bool add = false,
   }) async {
-    if (updating) return false;
+    if (updating || checkoutLoading) return false;
     if (!auth.isLoggedIn) {
       await account();
       if (!auth.isLoggedIn) return false;
@@ -218,19 +247,25 @@ class _ShopState extends State<Shop> {
   final checkoutKey = GlobalKey<FormState>(),
       newsletterKey = GlobalKey<FormState>();
   final delivery = {
-    for (final key in ['name', 'phone', 'email', 'city', 'address', 'note'])
+    for (final key in ['name', 'phone', 'city', 'address', 'note'])
       key: TextEditingController(),
   };
   Timer? slideTimer;
   int slide = 0, detailGeneration = 0, detailQuantity = 1;
   bool menu = false, paused = false, care = false, consent = false;
-  double priceLimit = 1000000, appliedPrice = 1000000, demoTotal = 0;
+  double priceLimit = 1000000, appliedPrice = 1000000;
+  bool checkoutLoading = false;
+  String? checkoutError;
+  CheckoutReceipt? receipt;
+  String? initialOrderId;
   Product? selectedProduct;
   String? detailError;
   bool detailLoading = false;
-  void selectTab(int value) {
+  void selectTab(int value, {String? orderId}) {
+    if (checkoutLoading) return;
     setState(() {
       tab = value;
+      initialOrderId = value == 6 ? orderId : null;
       menu = false;
     });
     if (scroll.hasClients) scroll.jumpTo(0);
@@ -302,7 +337,7 @@ class _ShopState extends State<Shop> {
     child: Column(
       children: [
         paragraph(
-          'Please sign in to view flowers and your cart.',
+          'Please sign in to add flowers to your cart.',
           align: TextAlign.center,
         ),
         const SizedBox(height: 18),
@@ -311,7 +346,6 @@ class _ShopState extends State<Shop> {
     ),
   );
   Widget? catalogState() {
-    if (!auth.isLoggedIn) return loginPrompt();
     if (loading) {
       return const Padding(
         padding: EdgeInsets.all(48),
@@ -349,6 +383,7 @@ class _ShopState extends State<Shop> {
         nav('COLLECTION', () => selectTab(1), tab == 1),
         nav('OUR STORY', () => anchor(storyKey)),
         nav('CONTACT', () => anchor(contactKey)),
+        nav('MY ORDERS', () => selectTab(6), tab == 6),
         nav('CART ($count)', () => selectTab(2), tab == 2),
       ];
       return Column(
@@ -384,23 +419,31 @@ class _ShopState extends State<Shop> {
                 children: [
                   Row(
                     children: [
-                      InkWell(
-                        onTap: () => selectTab(0),
-                        child: Column(
-                          children: [
-                            Text(
-                              'ROSEBUD',
-                              style: TextStyle(
-                                fontFamily: 'Georgia',
-                                fontSize: mobile ? 27 : 34,
-                                letterSpacing: 5,
-                              ),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: InkWell(
+                            onTap: () => selectTab(0),
+                            child: Column(
+                              children: [
+                                Text(
+                                  'ROSEBUD',
+                                  style: TextStyle(
+                                    fontFamily: 'Georgia',
+                                    fontSize: mobile ? 27 : 34,
+                                    letterSpacing: 5,
+                                  ),
+                                ),
+                                const Text(
+                                  'FLOWER STUDIO',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    letterSpacing: 5,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const Text(
-                              'FLOWER STUDIO',
-                              style: TextStyle(fontSize: 9, letterSpacing: 5),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                       if (!mobile)
@@ -418,6 +461,15 @@ class _ShopState extends State<Shop> {
                         onPressed: updating ? null : account,
                         icon: const Icon(Icons.person_outline, size: 21),
                       ),
+                      if (auth.isLoggedIn)
+                        IconButton(
+                          key: const ValueKey('logout'),
+                          tooltip: 'Đăng xuất',
+                          onPressed: checkoutLoading || updating
+                              ? null
+                              : logout,
+                          icon: const Icon(Icons.logout, size: 21),
+                        ),
                       if (mobile)
                         IconButton(
                           tooltip: 'Open menu',
@@ -1081,21 +1133,10 @@ class _ShopState extends State<Shop> {
   Widget detailView() {
     final p = selectedProduct!;
     final mobile = screenWidth <= 600;
-    final photo = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AspectRatio(
-          aspectRatio: 800 / 970,
-          child: ProductImage(api: api, source: p.imageUrl),
-        ),
-        const SizedBox(height: 15),
-        Container(
-          width: 80,
-          height: 97,
-          decoration: BoxDecoration(border: Border.all(color: line)),
-          child: ProductImage(api: api, source: p.imageUrl),
-        ),
-      ],
+    final photo = ProductGallery(
+      key: ValueKey('gallery-${p.id}'),
+      api: api,
+      images: p.imageUrls.isNotEmpty ? p.imageUrls : [p.imageUrl],
     );
     final copy = Padding(
       padding: const EdgeInsets.only(top: 25),
@@ -1418,7 +1459,7 @@ class _ShopState extends State<Shop> {
                                 serif('Cart totals', size: 24),
                                 const SizedBox(height: 20),
                                 summary('Subtotal', money(total)),
-                                summary('Delivery', 'Free (demo)'),
+                                summary('Delivery', 'Free'),
                                 summary('Total', money(total), bold: true),
                                 const SizedBox(height: 20),
                                 shopButton(
@@ -1437,6 +1478,45 @@ class _ShopState extends State<Shop> {
       ),
     ],
   );
+  Future<void> placeOrder() async {
+    if (checkoutLoading || updating || cartLoading) return;
+    if (!checkoutKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      checkoutLoading = true;
+      checkoutError = null;
+    });
+    try {
+      final result = await api.checkout(
+        paymentMethod: 'By Cash',
+        name: delivery['name']!.text,
+        phone: delivery['phone']!.text,
+        address:
+            '${delivery['address']!.text.trim()}, ${delivery['city']!.text.trim()}',
+        message: delivery['note']!.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        receipt = result;
+        cart = [];
+        _cartGeneration++;
+        checkoutLoading = false;
+        consent = false;
+        for (final controller in delivery.values) {
+          controller.clear();
+        }
+      });
+      selectTab(6, orderId: result.orderId);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        checkoutLoading = false;
+        checkoutError = message(e);
+        expire();
+      });
+    }
+  }
+
   Widget checkout() {
     final mobile = screenWidth <= 600;
     Widget field(String key, String label, {TextInputType? type}) => Column(
@@ -1445,16 +1525,23 @@ class _ShopState extends State<Shop> {
         Text('$label *', style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 7),
         TextFormField(
+          key: ValueKey('delivery-$key'),
           controller: delivery[key],
+          enabled: !checkoutLoading,
           keyboardType: type,
           decoration: InputDecoration(hintText: label),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
               return 'Please enter $label';
             }
-            if (key == 'email' &&
-                !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())) {
-              return 'Enter a valid email';
+            if (key == 'name' && value.trim().length > 200) {
+              return 'Name must not exceed 200 characters';
+            }
+            if ((key == 'address' || key == 'city') &&
+                '${delivery['address']!.text.trim()}, ${delivery['city']!.text.trim()}'
+                        .length >
+                    255) {
+              return 'Address and city must not exceed 255 characters';
             }
             if (key == 'phone' &&
                 !RegExp(r'^[+0-9 ()-]{9,20}$').hasMatch(value.trim())) {
@@ -1488,14 +1575,6 @@ class _ShopState extends State<Shop> {
                     type: TextInputType.phone,
                   ),
                 ),
-                SizedBox(
-                  width: width,
-                  child: field(
-                    'email',
-                    'Email',
-                    type: TextInputType.emailAddress,
-                  ),
-                ),
                 SizedBox(width: width, child: field('city', 'City / Province')),
                 SizedBox(
                   width: box.maxWidth,
@@ -1506,19 +1585,11 @@ class _ShopState extends State<Shop> {
           },
         ),
         const SizedBox(height: 25),
-        const Text(
-          'Gift message / Order notes',
-          style: TextStyle(fontSize: 13),
-        ),
-        const SizedBox(height: 7),
-        TextFormField(
-          controller: delivery['note'],
-          maxLines: 4,
-          maxLength: 1000,
-          decoration: const InputDecoration(
-            hintText: 'Write a little message of love...',
-            counterText: '',
-          ),
+        GiftMessageField(
+          key: ValueKey('gift-message-${auth.accessToken}'),
+          api: api,
+          controller: delivery['note']!,
+          enabled: !checkoutLoading,
         ),
       ],
     );
@@ -1535,30 +1606,20 @@ class _ShopState extends State<Shop> {
               '${item.product.name} × ${item.quantity}',
               money(item.total),
             ),
-          summary('Delivery', 'Free (demo)'),
+          summary('Delivery', 'Free'),
           summary('Total', money(total), bold: true),
           const SizedBox(height: 20),
-          const Row(
-            children: [
-              Icon(Icons.radio_button_checked, size: 18),
-              SizedBox(width: 8),
-              Expanded(child: Text('Cash on delivery (demo)')),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.all(15),
-            child: paragraph(
-              'This is a demo. Your information is processed only in your browser. No order is sent to the studio, and no payment or delivery takes place.',
-              size: 12,
-            ),
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.payments_outlined),
+            title: Text('Cash on delivery'),
+            subtitle: Text('Pay in cash when your flowers arrive.'),
           ),
           const SizedBox(height: 16),
           FormField<bool>(
             initialValue: consent,
             validator: (_) =>
-                consent ? null : 'Please confirm this is a demo order.',
+                consent ? null : 'Please confirm your order details.',
             builder: (field) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1566,13 +1627,17 @@ class _ShopState extends State<Shop> {
                   children: [
                     Checkbox(
                       value: consent,
-                      onChanged: (v) {
-                        setState(() => consent = v ?? false);
-                        field.didChange(consent);
-                      },
+                      onChanged: checkoutLoading
+                          ? null
+                          : (v) {
+                              setState(() => consent = v ?? false);
+                              field.didChange(consent);
+                            },
                     ),
                     const Expanded(
-                      child: Text('I understand this is a demo order.'),
+                      child: Text(
+                        'I confirm my delivery details and payment method.',
+                      ),
                     ),
                   ],
                 ),
@@ -1587,12 +1652,18 @@ class _ShopState extends State<Shop> {
             ),
           ),
           const SizedBox(height: 25),
-          shopButton('Place demo order', () {
-            if (!checkoutKey.currentState!.validate()) return;
-            FocusScope.of(context).unfocus();
-            demoTotal = total;
-            selectTab(5);
-          }),
+          if (checkoutError != null) ...[
+            Text(
+              checkoutError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            const SizedBox(height: 15),
+          ],
+          if (checkoutLoading) const Center(child: CircularProgressIndicator()),
+          shopButton(
+            checkoutLoading ? 'Placing order...' : 'Place order',
+            checkoutLoading ? null : placeOrder,
+          ),
           const SizedBox(height: 15),
           textLink('← Back to cart', () => selectTab(2)),
         ],
@@ -1647,13 +1718,22 @@ class _ShopState extends State<Shop> {
               children: [
                 eyebrow('Thank you'),
                 const SizedBox(height: 12),
-                serif('Your demo order is complete!', align: TextAlign.center),
+                serif('Your order has been placed!', align: TextAlign.center),
                 const SizedBox(height: 22),
                 paragraph(
-                  'Order total: ${money(demoTotal)}. This is a demo confirmation. No order has been sent to the studio and no payment has been made.',
+                  'Order #${receipt?.orderId ?? ''} · Total: ${money(receipt?.totalAmount ?? 0)}',
+                  align: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                paragraph(
+                  receipt?.simulatedPayment == true
+                      ? 'Card payment approved (simulation). No real money was charged.'
+                      : 'Cash on delivery. Please pay when you receive your flowers.',
                   align: TextAlign.center,
                 ),
                 const SizedBox(height: 30),
+                shopButton('View my orders', () => selectTab(6)),
+                const SizedBox(height: 12),
                 shopButton('Continue shopping', () => selectTab(1)),
               ],
             ),
@@ -1740,6 +1820,7 @@ class _ShopState extends State<Shop> {
           color: Colors.white70,
         ),
         textLink('Your cart', () => selectTab(2), color: Colors.white70),
+        textLink('My orders', () => selectTab(6), color: Colors.white70),
       ],
     );
     final studio = Column(
@@ -1847,7 +1928,15 @@ class _ShopState extends State<Shop> {
                     else if (tab == 4)
                       checkout()
                     else
-                      success(),
+                      tab == 6
+                          ? OrdersPage(
+                              key: ValueKey((auth.accessToken, initialOrderId)),
+                              initialOrderId: initialOrderId,
+                              api: api,
+                              onSignIn: account,
+                              onShop: () => selectTab(1),
+                            )
+                          : success(),
                     footer(),
                   ],
                 ),

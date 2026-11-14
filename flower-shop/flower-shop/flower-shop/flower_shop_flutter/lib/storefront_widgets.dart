@@ -85,6 +85,7 @@ class ProductImage extends StatelessWidget {
         ? fallback
         : Image.network(
             url,
+            webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
             width: double.infinity,
             fit: BoxFit.cover,
             errorBuilder: (_, error, trace) => fallback,
@@ -337,4 +338,66 @@ class _QuantityBoxState extends State<QuantityBox> {
       ),
     ),
   );
+}
+
+class ProductGallery extends StatefulWidget {
+  const ProductGallery({super.key, required this.api, required this.images});
+  final ShopApi api;
+  final List<String> images;
+  @override
+  State<ProductGallery> createState() => _ProductGalleryState();
+}
+
+class _ProductGalleryState extends State<ProductGallery> {
+  int selected = 0;
+  @override
+  Widget build(BuildContext context) {
+    final images = widget.images.isEmpty ? [''] : widget.images;
+    final index = selected < images.length ? selected : 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: 800 / 970,
+          child: ProductImage(
+            key: ValueKey(images[index]),
+            api: widget.api,
+            source: images[index],
+          ),
+        ),
+        const SizedBox(height: 15),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (int i = 0; i < images.length; i++)
+              Semantics(
+                button: true,
+                selected: index == i,
+                label: 'View image ${i + 1}',
+                child: InkWell(
+                  key: ValueKey('gallery-thumbnail-' + i.toString()),
+                  mouseCursor: SystemMouseCursors.click,
+                  onTap: () => setState(() => selected = i),
+                  child: Container(
+                    width: 80,
+                    height: 97,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: index == i ? pink : line,
+                        width: 2,
+                      ),
+                    ),
+                    child: IgnorePointer(
+                      child: ProductImage(api: widget.api, source: images[i]),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }

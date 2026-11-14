@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class OrderProcessService {
+    @Autowired
+    private CheckoutService checkoutService;
 
 	@Autowired
 	private AuthService authService;
@@ -39,8 +41,7 @@ public class OrderProcessService {
 	private ModelMapper mapper;
 
 
-	public BaseResponse<Orders> processPaymentByCreditCard(Integer orderId){
-		Orders orderCreate = new Orders();
+	public BaseResponse<Orders> processPaymentByCreditCard(Integer orderId, String simulationResult){
 		try {
 			UserAccountDTO.UserInforResponseDTO userInfor = authService.getUserInforFromJWT();
 			Orders order = ordersRepository.findByIdAndUserId(orderId,userInfor.getId()).orElse(null);
@@ -50,11 +51,16 @@ public class OrderProcessService {
 			if("Y".equals(order.getPaymentStatus())){
 				return GenerateResponse.generateErrBaseResponse("Payment fail, please check your information again!");
 			}
-			order.setPaymentStatus("Y");
+			if (!CheckoutService.CARD.equals(order.getPaymentMethod()) ||
+                (!"OC".equals(order.getStatus()) && !"OB".equals(order.getStatus()))) {
+                return GenerateResponse.generateErrBaseResponse("This order cannot be paid by card.");
+            }
+            checkoutService.validateSimulatedCard(simulationResult);
+            order.setPaymentStatus("Y");
 			order.setPaymentMethod("Credit Card");
 			ordersRepository.saveAndFlush(order);
 
-			return GenerateResponse.generateSuccsesBaseResponse(orderCreate);
+			return GenerateResponse.generateSuccsesBaseResponse(order);
         } catch (Exception e) {
 			String errMessage = e.toString();
             return GenerateResponse.generateErrBaseResponse(errMessage);
@@ -100,7 +106,7 @@ public class OrderProcessService {
 	}
 
 
-	private Date getDeliveryTime(){
+	static Date getDeliveryTime(){
 		LocalDateTime now = LocalDateTime.now();
 		int manualSeconds = (now.getHour() * 3600) + (now.getMinute() * 60) + now.getSecond();
 		int nineAmSecs = 9 * 3600;

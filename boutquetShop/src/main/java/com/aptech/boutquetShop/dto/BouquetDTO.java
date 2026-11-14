@@ -79,6 +79,7 @@ public class BouquetDTO extends SimpleRequestDTO {
 		private String price;
 
 		private String imageUrl;
+        private java.util.List<String> imageUrls;
 		
 		private String occasionName;
 

@@ -15,16 +15,19 @@ class Product {
     required this.price,
     this.description = '',
     this.imageUrl = '',
+    this.imageUrls = const [],
     this.occasion = '',
   });
   final String id, name, description, imageUrl, occasion;
   final double price;
+  final List<String> imageUrls;
   factory Product.fromJson(Map<String, dynamic> j) => Product(
     id: '${j['id'] ?? j['bouquetId'] ?? ''}',
     name: '${j['name'] ?? j['bouquetName'] ?? ''}',
     price: double.parse('${j['price'] ?? 0}'),
     description: '${j['description'] ?? ''}',
     imageUrl: '${j['imageUrl'] ?? ''}',
+    imageUrls: (j['imageUrls'] as List? ?? []).map((url) => '$url').toList(),
     occasion: '${j['occasionName'] ?? ''}',
   );
 }
@@ -44,9 +47,35 @@ class ProductPage {
   final int totalPages, total;
 }
 
+class MessageSuggestion {
+  const MessageSuggestion(this.occasionId, this.content);
+  final String occasionId, content;
+}
+
 class Occasion {
   const Occasion(this.id, this.name);
   final String id, name;
+}
+
+class CheckoutReceipt {
+  const CheckoutReceipt({
+    required this.orderId,
+    required this.totalAmount,
+    required this.paymentMethod,
+    required this.paymentStatus,
+    required this.simulatedPayment,
+  });
+  final String orderId, paymentMethod, paymentStatus;
+  final double totalAmount;
+  final bool simulatedPayment;
+  factory CheckoutReceipt.fromJson(Map<String, dynamic> data) =>
+      CheckoutReceipt(
+        orderId: '${data['orderId']}',
+        totalAmount: (data['totalAmount'] as num).toDouble(),
+        paymentMethod: data['paymentMethod'] as String,
+        paymentStatus: data['paymentStatus'] as String,
+        simulatedPayment: data['simulatedPayment'] == true,
+      );
 }
 
 class ShopApi {
@@ -57,8 +86,10 @@ class ShopApi {
     String path, {
     Map<String, String>? query,
     Map<String, String>? body,
+    Map<String, dynamic>? jsonBody,
+    bool requiresAuth = true,
   }) async {
-    if (!auth.isLoggedIn) {
+    if (requiresAuth && !auth.isLoggedIn) {
       throw const ShopException('Vui lòng đăng nhập để tiếp tục.');
     }
     final token = auth.accessToken;
@@ -66,17 +97,26 @@ class ShopApi {
       final uri = Uri.parse(
         '${auth.apiBaseUrl}/api/v1/$path',
       ).replace(queryParameters: query);
-      final headers = {'Authorization': auth.authorization!};
+      final headers = <String, String>{
+        if (requiresAuth) 'Authorization': auth.authorization!,
+        if (jsonBody != null) 'Content-Type': 'application/json; charset=utf-8',
+      };
       final response =
-          await (body == null
+          await (jsonBody != null
+                  ? _client.post(
+                      uri,
+                      headers: headers,
+                      body: jsonEncode(jsonBody),
+                    )
+                  : body == null
                   ? _client.get(uri, headers: headers)
                   : _client.post(uri, headers: headers, body: body))
               .timeout(const Duration(seconds: 15));
-      if (token != auth.accessToken) {
+      if (requiresAuth && token != auth.accessToken) {
         throw const ShopException('Tài khoản đã thay đổi. Vui lòng tải lại.');
       }
       if (response.statusCode == 401 || response.statusCode == 403) {
-        auth.logout();
+        if (requiresAuth) auth.logout();
         throw const ShopException(
           'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
         );
@@ -111,6 +151,7 @@ class ShopApi {
   }) async {
     final data = await _request(
       'bouquet',
+      requiresAuth: false,
       query: {
         'page': '$page',
         'size': '12',
@@ -137,10 +178,12 @@ class ShopApi {
   }
 
   Future<Product> detail(String id) async => Product.fromJson(
-    Map<String, dynamic>.from(await _request('bouquet/detail/$id')),
+    Map<String, dynamic>.from(
+      await _request('bouquet/detail/$id', requiresAuth: false),
+    ),
   );
   Future<List<Occasion>> occasions() async {
-    final data = await _request('occasion/all');
+    final data = await _request('occasion/all', requiresAuth: false);
     return (data['items'] as List)
         .map((e) => Occasion('${e['id']}', '${e['name']}'))
         .toList();
@@ -163,7 +206,66 @@ class ShopApi {
     );
   }
 
+  Future<List<MessageSuggestion>> messages() async {
+    final data = await _request('message/all');
+    return (data['items'] as List)
+        .map(
+          (item) => MessageSuggestion(
+            '${item['occasionId'] ?? ''}',
+            '${item['content'] ?? ''}'.trim(),
+          ),
+        )
+        .where((item) => item.content.isNotEmpty && item.content.length <= 255)
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> orders() async {
+    final data = await _request('order');
+    final result = (data['items'] as List)
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    result.sort(
+      (a, b) => (int.tryParse('${b['id']}') ?? 0).compareTo(
+        int.tryParse('${a['id']}') ?? 0,
+      ),
+    );
+    return result;
+  }
+
+  Future<Map<String, dynamic>> orderDetail(String id) async =>
+      Map<String, dynamic>.from(
+        await _request('order/detail/${Uri.encodeComponent(id)}'),
+      );
+  Future<CheckoutReceipt> checkout({
+    required String paymentMethod,
+    required String name,
+    required String address,
+    required String phone,
+    String message = '',
+    String? simulationResult,
+  }) async {
+    final data = await _request(
+      'order/checkout',
+      jsonBody: {
+        'paymentMethod': paymentMethod,
+        'recipient': {
+          'name': name.trim(),
+          'address': address.trim(),
+          'phone': phone.trim(),
+          'message': message.trim(),
+        },
+        if (paymentMethod == 'Credit Card')
+          'simulationResult': simulationResult,
+      },
+    );
+    return CheckoutReceipt.fromJson(Map<String, dynamic>.from(data));
+  }
+
   String imageUrl(String source) {
+    source = source
+        .split(',')
+        .map((part) => part.trim())
+        .firstWhere((part) => part.isNotEmpty, orElse: () => '');
     final uri = Uri.tryParse(source);
     if (uri == null || source.trim().isEmpty) return '';
     final base = Uri.parse(auth.apiBaseUrl);

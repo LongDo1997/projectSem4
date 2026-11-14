@@ -22,14 +22,46 @@ const product = {
 AuthService session() =>
     AuthService(baseUrl: 'http://localhost:9003')..accessToken = 'test-token';
 void main() {
+  test('Guests can browse products but must sign in to add to cart', () async {
+    final auth = AuthService(baseUrl: 'http://localhost:9003');
+    final requested = <String>[];
+    final api = ShopApi(
+      auth,
+      client: MockClient((r) async {
+        requested.add(r.url.path);
+        expect(r.headers['Authorization'], isNull);
+        if (r.url.path.endsWith('/detail/7')) return ok(product);
+        if (r.url.path.endsWith('/occasion/all')) {
+          return ok({
+            'items': [
+              {'id': 3, 'name': 'Birthday'},
+            ],
+          });
+        }
+        return ok({
+          'items': [product],
+          'totalPages': 1,
+          'total': 1,
+        });
+      }),
+    );
+    addTearDown(auth.dispose);
+    addTearDown(api.dispose);
+    expect((await api.products()).items.single.id, '7');
+    expect((await api.detail('7')).id, '7');
+    expect((await api.occasions()).single.id, '3');
+    await expectLater(api.setQuantity('7', 1), throwsA(isA<ShopException>()));
+    expect(requested.length, 3);
+    expect(auth.isLoggedIn, isFalse);
+  });
   test(
-    'Catalog sends one-based paging, search, occasion and bearer token',
+    'Catalog sends paging and filters without requiring authentication',
     () async {
       final auth = session();
       final api = ShopApi(
         auth,
         client: MockClient((r) async {
-          expect(r.headers['Authorization'], 'Bearer test-token');
+          expect(r.headers['Authorization'], isNull);
           expect(r.url.path, '/api/v1/bouquet');
           expect(r.url.queryParameters, {
             'page': '2',
@@ -134,6 +166,33 @@ void main() {
                       },
                     ],
             });
+          case '/api/v1/order/checkout':
+            expect(r.method, 'POST');
+            expect(r.headers['Authorization'], 'Bearer test-token');
+            final body = jsonDecode(r.body) as Map<String, dynamic>;
+            expect(body['paymentMethod'], 'By Cash');
+            expect(body['recipient']['address'], '123 Flower Street, Hanoi');
+            final amount = quantity * 690000;
+            quantity = 0;
+            return ok({
+              'orderId': 42,
+              'totalAmount': amount,
+              'status': 'OB',
+              'paymentMethod': 'By Cash',
+              'paymentStatus': 'N',
+              'simulatedPayment': false,
+            });
+          case '/api/v1/order/detail/42':
+            return ok({
+              'orderDetailInfor': {
+                'id': 42,
+                'status': 'OB',
+                'paymentStatus': 'N',
+                'totalAmount': 2070000,
+              },
+              'orderRecipientInfor': {'name': 'Test Customer'},
+              'orderItems': [],
+            });
           case '/api/v1/cart/update':
           case '/api/v1/cart/delete':
             expect(r.method, 'POST');
@@ -187,37 +246,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(quantity, 3);
     await tester.ensureVisible(find.text('PROCEED TO CHECKOUT →'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('PROCEED TO CHECKOUT →'));
     await tester.pumpAndSettle();
     expect(find.text('Delivery details'), findsOneWidget);
-    await tester.ensureVisible(find.text('PLACE DEMO ORDER'));
-    await tester.tap(find.text('PLACE DEMO ORDER'));
+    await tester.ensureVisible(find.text('PLACE ORDER'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PLACE ORDER'));
     await tester.pumpAndSettle();
     expect(find.text('Please enter Full name'), findsOneWidget);
     for (final entry in {
       'Full name': 'Test Customer',
       'Phone number': '0901234567',
-      'Email': 'test@example.com',
       'City / Province': 'Hanoi',
       'Delivery address': '123 Flower Street',
     }.entries) {
       final input = find.widgetWithText(TextField, entry.key);
       await tester.ensureVisible(input);
+      await tester.pumpAndSettle();
       await tester.enterText(input, entry.value);
     }
     await tester.ensureVisible(find.byType(Checkbox));
-    await tester.tap(find.byType(Checkbox));
-    await tester.ensureVisible(find.text('PLACE DEMO ORDER'));
-    await tester.tap(find.text('PLACE DEMO ORDER'));
     await tester.pumpAndSettle();
-    expect(find.text('Your demo order is complete!'), findsOneWidget);
-    expect(quantity, 3);
+    await tester.tap(find.byType(Checkbox));
+    await tester.ensureVisible(find.text('PLACE ORDER'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PLACE ORDER'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delivery information'), findsOneWidget);
+    expect(find.text('Order #42'), findsWidgets);
+    expect(quantity, 0);
     await tester.tap(find.textContaining('CART ('));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Remove Hoa hồng'));
-    await tester.pumpAndSettle();
     expect(find.text('Your cart is empty'), findsOneWidget);
-    expect(updates, [3, 4, 3, 0]);
+    expect(updates, [3, 4, 3]);
   });
   testWidgets('API failure can be retried and an empty catalog is explicit', (
     tester,
@@ -248,6 +310,7 @@ void main() {
     expect(find.text('TRY AGAIN'), findsOneWidget);
     fail = false;
     await tester.ensureVisible(find.text('TRY AGAIN'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('TRY AGAIN'));
     await tester.pumpAndSettle();
     expect(find.text('No products found'), findsOneWidget);
@@ -301,7 +364,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hoa hồng'), findsNothing);
     expect(
-      find.text('Please sign in to view flowers and your cart.'),
+      find.text('Please sign in to add flowers to your cart.'),
       findsOneWidget,
     );
     expect(auth.isLoggedIn, isFalse);

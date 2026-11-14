@@ -10,6 +10,7 @@ import com.aptech.boutquetShop.repositories.BouquetRepository;
 import com.aptech.boutquetShop.repositories.CartItemsRepository;
 import com.aptech.boutquetShop.repositories.CartRepository;
 import com.aptech.boutquetShop.utils.BaseResponse;
+import com.aptech.boutquetShop.utils.ImageUrls;
 import com.aptech.boutquetShop.utils.GenerateResponse;
 import com.aptech.boutquetShop.utils.ListResponse;
 import org.modelmapper.ModelMapper;
@@ -62,26 +63,14 @@ public class CartService {
 			List<CartDTO.CartItemResponse> listResponse = cartItems.stream().map(this::convertToObjectDto).collect(Collectors.toList());
 
 			listResponse.forEach(cartItem -> {
-				cartItem.setImageUrl(resolveImageUrl(cartItem.getImageUrl()));
+				cartItem.setImageUrls(ImageUrls.resolve(cartItem.getImageUrl(), imgRoothPath));
+                cartItem.setImageUrl(String.join(",", cartItem.getImageUrls()));
 			});
 			return GenerateResponse.generateSuccessListResponse(listResponse);
 		} catch (Exception e) {
 			return GenerateResponse.generateErrorListResponse("SQL Error Syntax!");
 		}
 
-	}
-
-	private String resolveImageUrl(String imageUrl) {
-		if (imageUrl == null || imageUrl.trim().isEmpty()
-				|| imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
-			return imageUrl;
-		}
-
-		List<String> imgList = Arrays.asList(imageUrl.split(","));
-		if(!CollectionUtils.isEmpty(imgList)){
-			imgList = imgList.stream().map(img -> imgRoothPath + (img.startsWith("/") ? "" : "/") + img).collect(Collectors.toList());
-		}
-		return String.join(",",imgList);
 	}
 
 	public BaseResponse<CartItems> updateCartItem(CartDTO.CartItemUpdateReqDTO req){

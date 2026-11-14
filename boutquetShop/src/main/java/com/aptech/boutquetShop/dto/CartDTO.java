@@ -43,6 +43,7 @@ public class CartDTO extends SimpleRequestDTO{
         private String price;
 
         private String imageUrl;
+        private java.util.List<String> imageUrls;
 
         private String quantity;
 

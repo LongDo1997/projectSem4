@@ -4,7 +4,7 @@ import lombok.*;
 
 import javax.persistence.*;
 
-@Table(name = "Recipients")
+@Table(name = "Messages")
 @Entity
 @Data
 @Builder

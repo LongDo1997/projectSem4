@@ -189,6 +189,49 @@ class _ShopState extends State<Shop> {
     }
   }
 
+  bool savingQuantities = false;
+
+  Future<void> changeQuantity(CartLine item, int value) async {
+    if (checkoutLoading || (updating && !savingQuantities)) return;
+    final previous = cart;
+    setState(() {
+      cart = [
+        for (final line in cart)
+          if (line.product.id == item.product.id)
+            CartLine(line.product, value)
+          else
+            line,
+      ];
+    });
+    if (savingQuantities) return;
+
+    savingQuantities = updating = true;
+    final confirmed = List<CartLine>.of(previous);
+    try {
+      // Keep one request in flight and coalesce taps on the same product.
+      while (mounted) {
+        var index = 0;
+        while (index < cart.length &&
+            cart[index].quantity == confirmed[index].quantity) {
+          index++;
+        }
+        if (index == cart.length) break;
+        final target = cart[index];
+        await api.setQuantity(target.product.id, target.quantity);
+        confirmed[index] = target;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      cart = confirmed;
+      expire();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message(e))));
+    } finally {
+      if (mounted) setState(() => savingQuantities = updating = false);
+    }
+  }
+
   Future<bool> updateCart(
     Product product,
     int quantity, {
@@ -253,7 +296,6 @@ class _ShopState extends State<Shop> {
   Timer? slideTimer;
   int slide = 0, detailGeneration = 0, detailQuantity = 1;
   bool menu = false, paused = false, care = false, consent = false;
-  double priceLimit = 1000000, appliedPrice = 1000000;
   bool checkoutLoading = false;
   String? checkoutError;
   CheckoutReceipt? receipt;
@@ -384,7 +426,6 @@ class _ShopState extends State<Shop> {
         nav('OUR STORY', () => anchor(storyKey)),
         nav('CONTACT', () => anchor(contactKey)),
         nav('MY ORDERS', () => selectTab(6), tab == 6),
-        nav('CART ($count)', () => selectTab(2), tab == 2),
       ];
       return Column(
         children: [
@@ -456,6 +497,20 @@ class _ShopState extends State<Shop> {
                         )
                       else
                         const Spacer(),
+                      IconButton(
+                        tooltip: 'Cart ($count)',
+                        onPressed: () => selectTab(2),
+                        icon: Badge.count(
+                          count: count,
+                          isLabelVisible: count > 0,
+                          child: Icon(
+                            tab == 2
+                                ? Icons.shopping_cart
+                                : Icons.shopping_cart_outlined,
+                            size: 21,
+                          ),
+                        ),
+                      ),
                       IconButton(
                         tooltip: auth.isLoggedIn ? 'Tài khoản' : 'Đăng nhập',
                         onPressed: updating ? null : account,
@@ -879,7 +934,6 @@ class _ShopState extends State<Shop> {
         .where(
           (p) =>
               (category == 'All flowers' || p.occasion == category) &&
-              p.price <= appliedPrice &&
               p.name.toLowerCase().contains(query.toLowerCase()),
         )
         .toList();
@@ -917,40 +971,6 @@ class _ShopState extends State<Shop> {
         ),
       ],
     );
-    final pricePanel = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        sidebarTitle('Filter by price'),
-        Slider(
-          value: priceLimit,
-          min: 0,
-          max: math.max(
-            1000000,
-            flowers.fold<double>(0, (v, p) => math.max(v, p.price)),
-          ),
-          activeColor: ink,
-          onChanged: (v) => setState(() => priceLimit = v),
-        ),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Price: ${money(0)} – ${money(priceLimit)}',
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
-            ),
-            textLink(
-              'FILTER',
-              () => setState(() {
-                appliedPrice = priceLimit;
-                page = 1;
-              }),
-              size: 10,
-            ),
-          ],
-        ),
-      ],
-    );
     final categoryPanel = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -983,20 +1003,7 @@ class _ShopState extends State<Shop> {
         ),
 
         const SizedBox(height: 30),
-        if (mobile)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: sortPanel),
-              const SizedBox(width: 20),
-              Expanded(child: pricePanel),
-            ],
-          )
-        else ...[
-          sortPanel,
-          const SizedBox(height: 38),
-          pricePanel,
-        ],
+        sortPanel,
         const SizedBox(height: 30),
         categoryPanel,
         const SizedBox(height: 20),
@@ -1007,7 +1014,6 @@ class _ShopState extends State<Shop> {
             sorting = 'Default sorting';
             query = '';
             search.clear();
-            priceLimit = appliedPrice = 1000000;
             page = 1;
           }),
           color: Colors.grey,
@@ -1336,10 +1342,11 @@ class _ShopState extends State<Shop> {
                     final mobile = box.maxWidth < 600;
                     Widget quantity(CartLine item) => QuantityBox(
                       key: ValueKey('cart-${item.product.id}'),
+                      showButtons: true,
                       label: 'Quantity ${item.product.name}',
                       quantity: item.quantity,
-                      enabled: !updating,
-                      onCommit: (v) => updateCart(item.product, v),
+                      enabled: !updating || savingQuantities,
+                      onCommit: (v) => changeQuantity(item, v),
                     );
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1436,7 +1443,8 @@ class _ShopState extends State<Shop> {
                               ],
                             ),
                           ),
-                        if (updating) const LinearProgressIndicator(),
+                        if (updating && !savingQuantities)
+                          const LinearProgressIndicator(),
                         const SizedBox(height: 25),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -1911,35 +1919,44 @@ class _ShopState extends State<Shop> {
         body: SafeArea(
           child: Stack(
             children: [
-              SingleChildScrollView(
-                controller: scroll,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    header(),
-                    if (tab == 0)
-                      home()
-                    else if (tab == 1)
-                      collection()
-                    else if (tab == 2)
-                      basket()
-                    else if (tab == 3)
-                      detailView()
-                    else if (tab == 4)
-                      checkout()
-                    else
-                      tab == 6
-                          ? OrdersPage(
-                              key: ValueKey((auth.accessToken, initialOrderId)),
-                              initialOrderId: initialOrderId,
-                              api: api,
-                              onSignIn: account,
-                              onShop: () => selectTab(1),
-                            )
-                          : success(),
-                    footer(),
-                  ],
-                ),
+              Column(
+                children: [
+                  header(),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: scroll,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (tab == 0)
+                            home()
+                          else if (tab == 1)
+                            collection()
+                          else if (tab == 2)
+                            basket()
+                          else if (tab == 3)
+                            detailView()
+                          else if (tab == 4)
+                            checkout()
+                          else
+                            tab == 6
+                                ? OrdersPage(
+                                    key: ValueKey((
+                                      auth.accessToken,
+                                      initialOrderId,
+                                    )),
+                                    initialOrderId: initialOrderId,
+                                    api: api,
+                                    onSignIn: account,
+                                    onShop: () => selectTab(1),
+                                  )
+                                : success(),
+                          footer(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               Positioned(
                 bottom: 25,

@@ -190,24 +190,6 @@ class _OrdersPageState extends State<OrdersPage> {
                       ),
                       const SizedBox(height: 6),
                       Text('Quantity: ${item['quantity']}'),
-                      if ((item['imageUrls'] as List? ?? []).length > 1)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final url in (item['imageUrls'] as List).skip(
-                              1,
-                            ))
-                              SizedBox(
-                                width: 48,
-                                height: 58,
-                                child: ProductImage(
-                                  api: widget.api,
-                                  source: '$url',
-                                ),
-                              ),
-                          ],
-                        ),
                       Text('Unit price: ${money(number(item['price']))}'),
                       Text(
                         'Subtotal: ${money(number(item['price']) * number(item['quantity']))}',

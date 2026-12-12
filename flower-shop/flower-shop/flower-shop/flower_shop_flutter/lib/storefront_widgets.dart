@@ -270,9 +270,11 @@ class QuantityBox extends StatefulWidget {
     required this.onCommit,
     this.enabled = true,
     this.label = 'Quantity',
+    this.showButtons = false,
   });
   final int quantity;
   final ValueChanged<int> onCommit;
+  final bool showButtons;
   final bool enabled;
   final String label;
   @override
@@ -310,9 +312,26 @@ class _QuantityBoxState extends State<QuantityBox> {
     super.dispose();
   }
 
+  Widget stepButton(int delta) {
+    final value = widget.quantity + delta;
+    return IconButton(
+      tooltip: delta > 0 ? 'Increase quantity' : 'Decrease quantity',
+      icon: Icon(delta > 0 ? Icons.add : Icons.remove, size: 18),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 34, height: 44),
+      onPressed: widget.enabled && value >= 1 && value <= 99
+          ? () {
+              controller.text = '$value';
+              commit();
+              FocusScope.of(context).unfocus();
+            }
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 90,
+    width: widget.showButtons ? 140 : 90,
     child: Focus(
       onFocusChange: (focused) {
         if (!focused) commit();
@@ -322,16 +341,22 @@ class _QuantityBoxState extends State<QuantityBox> {
         enabled: widget.enabled,
         keyboardType: TextInputType.number,
         textInputAction: TextInputAction.done,
+        textAlign: widget.showButtons ? TextAlign.center : TextAlign.start,
         onSubmitted: (_) => commit(),
         onTapOutside: (_) {
           commit();
           FocusScope.of(context).unfocus();
         },
         decoration: InputDecoration(
+          isDense: widget.showButtons,
+          prefixIcon: widget.showButtons ? stepButton(-1) : null,
+          suffixIcon: widget.showButtons ? stepButton(1) : null,
+          prefixIconConstraints: const BoxConstraints(maxWidth: 34),
+          suffixIconConstraints: const BoxConstraints(maxWidth: 34),
           semanticCounterText: widget.label,
           hintText: widget.label,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 15,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: widget.showButtons ? 0 : 15,
             vertical: 13,
           ),
         ),

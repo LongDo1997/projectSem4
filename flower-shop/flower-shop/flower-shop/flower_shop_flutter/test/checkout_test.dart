@@ -132,9 +132,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.textContaining('CART ('));
+        await tester.ensureVisible(find.byTooltip(RegExp(r'^Cart ')));
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('CART ('));
+        await tester.tap(find.byTooltip(RegExp(r'^Cart ')));
         await tester.pumpAndSettle();
         final checkout = find.textContaining('PROCEED TO CHECKOUT');
         await tester.ensureVisible(checkout);
@@ -198,9 +198,9 @@ void main() {
         expect(find.text('My orders'), findsWidgets);
         expect(find.text('Order #42'), findsOneWidget);
         expect(find.text('VIEW DETAILS'), findsOneWidget);
-        await tester.ensureVisible(find.textContaining('CART ('));
+        await tester.ensureVisible(find.byTooltip(RegExp(r'^Cart ')));
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('CART ('));
+        await tester.tap(find.byTooltip(RegExp(r'^Cart ')));
         await tester.pumpAndSettle();
         expect(find.text('Your cart is empty'), findsOneWidget);
       },

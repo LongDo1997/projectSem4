@@ -200,6 +200,7 @@ void main() {
             expect(fields['bouquetId'], '7');
             quantity = int.parse(fields['quantity']!);
             updates.add(quantity);
+            await Future<void>.delayed(const Duration(milliseconds: 150));
             return ok({});
           default:
             throw StateError('Unexpected endpoint: ${r.url}');
@@ -214,6 +215,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final logo = find.text('ROSEBUD').first;
+    final headerPosition = tester.getTopLeft(logo);
+    final content = find.byType(SingleChildScrollView).first;
+    await tester.drag(content, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(logo), headerPosition);
     await tester.tap(find.text('COLLECTION'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('HOA HỒNG'));
@@ -222,9 +229,24 @@ void main() {
     await tester.tap(find.text('ADD TO CART'));
     await tester.pumpAndSettle();
     expect(quantity, 3);
-    await tester.tap(find.textContaining('CART ('));
+    await tester.tap(find.byTooltip(RegExp(r'^Cart ')));
     await tester.pumpAndSettle();
     expect(find.text('2.070.000 ₫'), findsNWidgets(3));
+    final checkout = find.text('PROCEED TO CHECKOUT →');
+    final before = tester.getTopLeft(checkout);
+    await tester.tap(find.byTooltip('Increase quantity'));
+    await tester.pump();
+    expect(find.text('2.760.000 ₫'), findsNWidgets(3));
+    expect(tester.getTopLeft(checkout), before);
+    await tester.tap(find.byTooltip('Increase quantity'));
+    await tester.pump();
+    expect(find.text('3.450.000 ₫'), findsNWidgets(3));
+    await tester.tap(find.byTooltip('Decrease quantity'));
+    await tester.pumpAndSettle();
+    expect(quantity, 4);
+    await tester.tap(find.byTooltip('Decrease quantity'));
+    await tester.pumpAndSettle();
+    expect(quantity, 3);
     await tester.enterText(
       find.descendant(
         of: find.byKey(const ValueKey('cart-7')),
@@ -276,10 +298,10 @@ void main() {
     expect(find.text('Delivery information'), findsOneWidget);
     expect(find.text('Order #42'), findsWidgets);
     expect(quantity, 0);
-    await tester.tap(find.textContaining('CART ('));
+    await tester.tap(find.byTooltip(RegExp(r'^Cart ')));
     await tester.pumpAndSettle();
     expect(find.text('Your cart is empty'), findsOneWidget);
-    expect(updates, [3, 4, 3]);
+    expect(updates, [3, 4, 3, 4, 3]);
   });
   testWidgets('API failure can be retried and an empty catalog is explicit', (
     tester,
@@ -354,7 +376,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open menu'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('CART ('));
+    await tester.tap(find.byTooltip(RegExp(r'^Cart ')));
     await tester.pumpAndSettle();
     expect(find.text('Hoa hồng'), findsOneWidget);
 

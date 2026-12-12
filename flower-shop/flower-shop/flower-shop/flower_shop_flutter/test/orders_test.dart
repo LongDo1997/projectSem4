@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:flower_shop_flutter/auth.dart';
 import 'package:flower_shop_flutter/shop_api.dart';
 import 'package:flower_shop_flutter/orders_page.dart';
+import 'package:flower_shop_flutter/storefront_widgets.dart' show ProductImage;
 
 http.Response ok(dynamic data) => http.Response(jsonEncode({'code': 20000, 'data': data}), 200);
 
@@ -35,7 +36,7 @@ void main() {
       return ok({
         'orderDetailInfor': {'id': 42, 'status': 'OB', 'paymentStatus': 'Y', 'paymentMethod': 'Credit Card', 'totalAmount': 1380000},
         'orderRecipientInfor': {'name': 'Test Recipient', 'phone': '0901234567', 'address': '123 Flower Street', 'message': 'Happy birthday'},
-        'orderItems': [{'bouquetName': 'Birthday roses', 'quantity': '2', 'price': '690000', 'imageUrl': ''}],
+        'orderItems': [{'bouquetName': 'Birthday roses', 'quantity': '2', 'price': '690000', 'imageUrls': ['first.jpg', 'second.jpg']}],
       });
     }));
     addTearDown(auth.dispose);
@@ -57,6 +58,7 @@ void main() {
     expect(find.text('Happy birthday'), findsOneWidget);
     expect(find.text('Birthday roses'), findsOneWidget);
     expect(find.text('Quantity: 2'), findsOneWidget);
+    expect(tester.widget<ProductImage>(find.byType(ProductImage)).source, 'first.jpg');
     expect(find.text('Subtotal: ${money(1380000)}'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
